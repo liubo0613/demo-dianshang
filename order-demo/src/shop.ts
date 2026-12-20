@@ -186,7 +186,7 @@ export function updateShop(shop: Shop, action: Action): Shop {
   const changed = {
     ...order,
     status: status[action.type],
-    refund: action.type === 'refund' ? order.subtotal : 0,
+    refund: action.type === 'refund' ? order.total : 0,
   }
   return {
     ...shop,
