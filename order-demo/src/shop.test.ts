@@ -113,6 +113,17 @@ describe('订单生命周期与库存', () => {
       updateShop(refunded, { type: 'refund', id: create.id }),
     ).toThrow()
   })
+  it('无优惠券订单按实付全额退款', () => {
+    const cart = updateShop(basket(), { type: 'coupon', code: '' })
+    const order = updateShop(cart, create)
+    const payment = updateShop(order, { type: 'pay', id: create.id })
+    const refunded = updateShop(payment, { type: 'refund', id: create.id })
+    expect(refunded.orders[0]).toMatchObject({
+      status: 'refunded',
+      total: 26900,
+      refund: 26900,
+    })
+  })
   it('拒绝未支付退款、已支付取消、重复支付和不存在的订单', () => {
     expect(() =>
       updateShop(pending(), { type: 'refund', id: create.id }),
