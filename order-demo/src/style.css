@@ -613,9 +613,26 @@ dialog::backdrop {
   color: var(--ink);
   font-size: 13px;
 }
-.checkout select {
+.coupon-picker {
+  border: 0;
+  padding: 0;
+  margin: 0 0 14px;
+}
+.coupon-picker legend {
+  font-weight: 600;
+}
+.coupon-picker p {
+  color: var(--muted);
+  margin: 4px 0 8px;
+}
+.checkout .coupon-picker label {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  align-items: center;
+  margin: 5px 0;
+}
+.coupon-picker select {
   width: 100%;
-  margin: 9px 0 14px;
 }
 .checkout > div {
   display: flex;

@@ -55,9 +55,20 @@ export const products = [
   },
 ]
 export type Product = (typeof products)[number]
-export const coupons = [
-  { code: 'DAILY20', name: '日常满减券', minimum: 19900, off: 2000 },
-  { code: 'SELECT50', name: '精选满减券', minimum: 39900, off: 5000 },
+export const couponTypes = ['日常', '活动', '大促'] as const
+export type CouponType = (typeof couponTypes)[number]
+export interface Coupon {
+  code: string
+  name: string
+  type: CouponType
+  minimum: number
+  off: number
+}
+export const coupons: readonly Coupon[] = [
+  { code: 'DAILY20', name: '日常满减券', type: '日常', minimum: 19900, off: 2000 },
+  { code: 'DAILY35', name: '日常进阶券', type: '日常', minimum: 49900, off: 3500 },
+  { code: 'SELECT50', name: '精选满减券', type: '活动', minimum: 39900, off: 5000 },
+  { code: 'SALE80', name: '大促专享券', type: '大促', minimum: 49900, off: 8000 },
 ]
 export const labels = {
   pending: '待支付',
@@ -80,16 +91,41 @@ export interface Order {
   subtotal: number
   discount: number
   total: number
-  coupon: string
+  couponCodes: string[]
   status: Status
   refund: number
 }
 export interface Shop {
   cart: Cart
-  coupon: string
+  couponCodes: string[]
   orders: Order[]
 }
-export const emptyShop = (): Shop => ({ cart: {}, coupon: '', orders: [] })
+export const emptyShop = (): Shop => ({ cart: {}, couponCodes: [], orders: [] })
+
+// Keep the current tab's cart and historical monetary snapshots across the v1 upgrade.
+function readCouponCodes(value: { couponCodes?: unknown; coupon?: unknown }): string[] {
+  if (Array.isArray(value.couponCodes) && value.couponCodes.every((v) => typeof v === 'string'))
+    return [...value.couponCodes]
+  if (value.couponCodes === undefined && typeof value.coupon === 'string')
+    return value.coupon ? [value.coupon] : []
+  throw new Error('优惠券记录无效')
+}
+
+export function decodeShop(raw: string): Shop {
+  const saved = JSON.parse(raw)
+  if (!Array.isArray(saved?.orders) || !saved.cart || typeof saved.cart !== 'object' || Array.isArray(saved.cart))
+    throw new Error('订单篮记录无效')
+  const couponCodes = readCouponCodes(saved)
+  quote(saved.cart, couponCodes)
+  return {
+    cart: saved.cart,
+    couponCodes,
+    orders: saved.orders.map((entry: Order & { coupon?: string }) => {
+      const { coupon, ...order } = entry
+      return { ...order, couponCodes: readCouponCodes({ couponCodes: order.couponCodes, coupon }) }
+    }),
+  }
+}
 export const money = (cents: number) => (cents / 100).toFixed(2)
 
 export function remaining(product: Product, orders: Order[]) {
@@ -102,7 +138,20 @@ export function remaining(product: Product, orders: Order[]) {
   }, product.stock)
 }
 
-export function quote(cart: Cart, code = '') {
+export function couponDiscount(subtotal: number, selected: readonly Coupon[]) {
+  const types = new Set<CouponType>()
+  let requested = 0
+  for (const coupon of selected) {
+    if (subtotal < coupon.minimum) throw new Error('订单未满足优惠券使用条件')
+    if (types.has(coupon.type)) throw new Error('同类型优惠券限用一张')
+    types.add(coupon.type)
+    requested += coupon.off
+  }
+  // A non-empty order must retain at least one cent payable.
+  return Math.min(requested, Math.max(0, subtotal - 1))
+}
+
+export function quote(cart: Cart, couponCodes: readonly string[] = []) {
   const lines = Object.entries(cart).map(([id, quantity]) => {
     const item = products.find((product) => product.id === id)
     if (
@@ -119,16 +168,18 @@ export function quote(cart: Cart, code = '') {
     (sum, line) => sum + line.price * line.quantity,
     0,
   )
-  const coupon = coupons.find((item) => item.code === code)
-  if (code && (!coupon || subtotal < coupon.minimum))
-    throw new Error('订单未满足优惠券使用条件')
-  const discount = coupon?.off ?? 0
+  const selected = couponCodes.map((code) => {
+    const coupon = coupons.find((item) => item.code === code)
+    if (!coupon) throw new Error('优惠券不存在')
+    return coupon
+  })
+  const discount = couponDiscount(subtotal, selected)
   return { lines, subtotal, discount, total: subtotal - discount }
 }
 
 export type Action =
   | { type: 'quantity'; id: string; delta: number }
-  | { type: 'coupon'; code: string }
+  | { type: 'coupon'; kind: CouponType; code: string }
   | { type: 'create'; id: string; created: string }
   | { type: 'pay' | 'cancel' | 'refund'; id: string }
 
@@ -146,19 +197,26 @@ export function updateShop(shop: Shop, action: Action): Shop {
     }
     const cart = { ...shop.cart, [action.id]: quantity }
     if (!quantity) delete cart[action.id]
-    const active = coupons.find((c) => c.code === shop.coupon)
-    const coupon =
-      active && quote(cart).subtotal >= active.minimum ? active.code : ''
-    return { ...shop, cart, coupon }
+    const subtotal = quote(cart).subtotal
+    const couponCodes = shop.couponCodes.filter((code) =>
+      coupons.some((c) => c.code === code && subtotal >= c.minimum),
+    )
+    return { ...shop, cart, couponCodes }
   }
   if (action.type === 'coupon') {
-    quote(shop.cart, action.code)
-    return { ...shop, coupon: action.code }
+    if (action.code && !coupons.some((c) => c.code === action.code && c.type === action.kind))
+      throw new Error('优惠券类型不匹配')
+    const couponCodes = shop.couponCodes.filter((code) =>
+      !coupons.some((c) => c.code === code && c.type === action.kind),
+    )
+    if (action.code) couponCodes.push(action.code)
+    quote(shop.cart, couponCodes)
+    return { ...shop, couponCodes }
   }
   if (action.type === 'create') {
     if (shop.orders.some((order) => order.id === action.id))
       throw new Error('订单号已存在')
-    const bill = quote(shop.cart, shop.coupon)
+    const bill = quote(shop.cart, shop.couponCodes)
     if (!bill.lines.length) throw new Error('请先添加商品')
     for (const item of products) {
       if ((shop.cart[item.id] ?? 0) > remaining(item, shop.orders))
@@ -168,7 +226,7 @@ export function updateShop(shop: Shop, action: Action): Shop {
       ...bill,
       id: action.id,
       created: action.created,
-      coupon: shop.coupon,
+      couponCodes: [...shop.couponCodes],
       status: 'pending',
       refund: 0,
     }

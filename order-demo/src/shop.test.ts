@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  couponDiscount,
+  decodeShop,
   emptyShop,
   products,
   quote,
@@ -20,27 +22,63 @@ function basket(): Shop {
     id: lamp.id,
     delta: 1,
   })
-  return updateShop(shop, { type: 'coupon', code: 'DAILY20' })
+  return updateShop(shop, { type: 'coupon', kind: '日常', code: 'DAILY20' })
 }
 const pending = () => updateShop(basket(), create)
 const paid = () => updateShop(pending(), { type: 'pay', id: create.id })
 
 describe('商品与优惠', () => {
   it('以整数分结算多种商品', () => {
-    expect(quote({ [lamp.id]: 1, [tote.id]: 2 }, 'SELECT50')).toMatchObject({
+    expect(quote({ [lamp.id]: 1, [tote.id]: 2 }, ['SELECT50'])).toMatchObject({
       subtotal: 52700,
       discount: 5000,
       total: 47700,
     })
   })
   it('在满减门槛处可用，低于门槛拒绝使用', () => {
-    expect(quote({ 'WX-006': 1 }, 'DAILY20').total).toBe(17900)
-    expect(quote({ [tote.id]: 1, [mug.id]: 1 }, 'DAILY20').total).toBe(19800)
-    expect(() => quote({ [mug.id]: 2 }, 'DAILY20')).toThrow('优惠券')
+    expect(quote({ 'WX-006': 1 }, ['DAILY20']).total).toBe(17900)
+    expect(quote({ [tote.id]: 1, [mug.id]: 1 }, ['DAILY20']).total).toBe(19800)
+    expect(() => quote({ [mug.id]: 2 }, ['DAILY20'])).toThrow('优惠券')
   })
   it('拒绝无效优惠码与商品', () => {
-    expect(() => quote({ [lamp.id]: 1 }, 'UNKNOWN')).toThrow()
+    expect(() => quote({ [lamp.id]: 1 }, ['UNKNOWN'])).toThrow()
     expect(() => quote({ missing: 1 })).toThrow()
+  })
+  it('只接受不同类型，拒绝同券重复和同类不同券', () => {
+    const cart = { [lamp.id]: 2 }
+    expect(quote(cart, ['DAILY20', 'SELECT50', 'SALE80'])).toMatchObject({
+      subtotal: 53800, discount: 15000, total: 38800,
+    })
+    for (const codes of [['DAILY20', 'DAILY20'], ['DAILY20', 'DAILY35']])
+      expect(() => quote(cart, codes)).toThrow('同类型')
+  })
+  it.each([8000, 9000])('累计优惠达到或超过小计时保留一分：%i', (off) => {
+    expect(couponDiscount(10000, [
+      { code: 'a', name: 'a', type: '日常', minimum: 10000, off: 2000 },
+      { code: 'b', name: 'b', type: '活动', minimum: 10000, off },
+    ])).toBe(9999)
+  })
+  it('替换、撤销和降档各自不影响仍然有效的券，下单后清空选择', () => {
+    let shop: Shop = { ...emptyShop(), cart: { [lamp.id]: 2 } }
+    shop = updateShop(shop, { type: 'coupon', kind: '日常', code: 'DAILY35' })
+    shop = updateShop(shop, { type: 'coupon', kind: '活动', code: 'SELECT50' })
+    shop = updateShop(shop, { type: 'coupon', kind: '大促', code: 'SALE80' })
+    shop = updateShop(shop, { type: 'coupon', kind: '日常', code: 'DAILY20' })
+    const order = updateShop(shop, create)
+    expect(order.couponCodes).toEqual([])
+    expect(order.orders[0].couponCodes).toEqual(shop.couponCodes)
+    expect(order.orders[0].total).toBe(38800)
+    shop = updateShop(shop, { type: 'coupon', kind: '大促', code: '' })
+    expect(shop.couponCodes).toEqual(['SELECT50', 'DAILY20'])
+    shop = updateShop(shop, { type: 'quantity', id: lamp.id, delta: -1 })
+    expect(shop.couponCodes).toEqual(['DAILY20'])
+  })
+  it('升级旧会话时保留购物篮选择和历史订单金额', () => {
+    const historical = { ...pending().orders[0], couponCodes: undefined, coupon: 'DAILY20' }
+    const shop = decodeShop(JSON.stringify({ cart: { [lamp.id]: 1 }, coupon: 'DAILY20', orders: [historical] }))
+    expect(shop.couponCodes).toEqual(['DAILY20'])
+    expect(shop.orders[0]).toMatchObject({ couponCodes: ['DAILY20'], total: 24900 })
+    expect(decodeShop(JSON.stringify(shop))).toEqual(shop)
   })
   it.each([0, -1, 0.5, NaN, Infinity, lamp.stock + 1])(
     '拒绝非法数量 %s',
@@ -54,10 +92,10 @@ describe('商品与优惠', () => {
       id: tote.id,
       delta: 2,
     })
-    shop = updateShop(shop, { type: 'coupon', code: 'DAILY20' })
+    shop = updateShop(shop, { type: 'coupon', kind: '日常', code: 'DAILY20' })
     shop = updateShop(shop, { type: 'quantity', id: tote.id, delta: -1 })
-    expect(shop.coupon).toBe('')
-    expect(quote(shop.cart, shop.coupon).total).toBe(tote.price)
+    expect(shop.couponCodes).toEqual([])
+    expect(quote(shop.cart, shop.couponCodes).total).toBe(tote.price)
   })
 })
 describe('订单生命周期与库存', () => {
@@ -68,7 +106,7 @@ describe('订单生命周期与库存', () => {
     const shop = updateShop(before, create)
     expect(before.orders).toEqual([])
     expect(shop.cart).toEqual({})
-    expect(shop.coupon).toBe('')
+    expect(shop.couponCodes).toEqual([])
     expect(shop.orders[0]).toMatchObject({
       status: 'pending',
       total: 24900,

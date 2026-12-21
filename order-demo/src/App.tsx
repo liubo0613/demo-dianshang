@@ -24,6 +24,8 @@ import {
 } from 'lucide-react'
 import {
   coupons,
+  couponTypes,
+  decodeShop,
   emptyShop,
   labels,
   money,
@@ -49,17 +51,7 @@ const storageKey = 'wuxu-order-demo-v1'
 function restore(): Shop {
   try {
     const raw = sessionStorage.getItem(storageKey)
-    if (raw) {
-      const shop = JSON.parse(raw)
-      if (
-        Array.isArray(shop.orders) &&
-        shop.cart &&
-        typeof shop.coupon === 'string'
-      ) {
-        quote(shop.cart, shop.coupon)
-        return shop
-      }
-    }
+    if (raw) return decodeShop(raw)
   } catch {
     /* A fresh session also works when browser storage is unavailable. */
   }
@@ -164,7 +156,7 @@ export function App() {
     setPage(next)
     setNavOpen(false)
   }
-  const bill = quote(shop.cart, shop.coupon)
+  const bill = quote(shop.cart, shop.couponCodes)
   const count = bill.lines.reduce((sum, line) => sum + line.quantity, 0)
   const filtered = products.filter(
     (p) =>
@@ -435,7 +427,7 @@ export function App() {
                   <Ticket size={26} />
                   <strong>¥{c.off / 100}</strong>
                   <h2>{c.name}</h2>
-                  <p>商品小计满 ¥{c.minimum / 100} 可用，每单限用一张</p>
+                  <p>{c.type}券 · 商品小计满 ¥{c.minimum / 100} 可用。每类限一张，不同类型可叠加。</p>
                   <code>{c.code}</code>
                 </article>
               ))}
@@ -495,10 +487,10 @@ export function App() {
                   <div className="order-summary">
                     <div>
                       商品小计 ¥{money(order.subtotal)}
-                      {order.coupon && (
+                      {order.couponCodes.length > 0 && (
                         <span>
                           {' '}
-                          · {order.coupon} −¥{money(order.discount)}
+                          · {order.couponCodes.join(' + ')} −¥{money(order.discount)}
                         </span>
                       )}
                     </div>
@@ -585,28 +577,30 @@ export function App() {
                 })}
               </div>
               <div className="checkout">
-                <label htmlFor="coupon">
-                  <Ticket size={16} />
-                  优惠券
-                </label>
-                <select
-                  id="coupon"
-                  value={shop.coupon}
-                  onChange={(e) =>
-                    act({ type: 'coupon', code: e.target.value })
-                  }
-                >
-                  <option value="">不使用优惠券</option>
-                  {coupons.map((c) => (
-                    <option
-                      key={c.code}
-                      value={c.code}
-                      disabled={bill.subtotal < c.minimum}
-                    >
-                      {c.name} · 满{c.minimum / 100}减{c.off / 100}
-                    </option>
-                  ))}
-                </select>
+                <fieldset className="coupon-picker">
+                  <legend>优惠券</legend>
+                  <p>每类选一张，不同类型可叠加。已选 {shop.couponCodes.length} 张</p>
+                  {couponTypes.map((kind) => {
+                    const available = coupons.filter((c) => c.type === kind)
+                    return (
+                      <label key={kind}>
+                        {kind}
+                        <select
+                          aria-label={kind}
+                          value={available.find((c) => shop.couponCodes.includes(c.code))?.code ?? ''}
+                          onChange={(e) => act({ type: 'coupon', kind, code: e.target.value })}
+                        >
+                          <option value="">不使用{kind}券</option>
+                          {available.map((c) => (
+                            <option key={c.code} value={c.code} disabled={bill.subtotal < c.minimum}>
+                              {c.name} · 满{c.minimum / 100}减{c.off / 100}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )
+                  })}
+                </fieldset>
                 <div>
                   <span>商品小计</span>¥{money(bill.subtotal)}
                 </div>
