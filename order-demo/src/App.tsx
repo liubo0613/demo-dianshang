@@ -507,7 +507,7 @@ export function App() {
                   {order.status === 'refunded' && (
                     <p className="refund">
                       <CircleCheck size={16} />
-                      已模拟退还 ¥{money(order.subtotal)}
+                      已模拟退还 ¥{money(order.refund)}
                     </p>
                   )}
                   {(order.status === 'pending' || order.status === 'paid') && (
