@@ -195,8 +195,8 @@ export function App() {
     return (
       (!orderFilter || order.status === orderFilter) &&
       matchesKeyword &&
-      order.subtotal >= minimumOrderCents &&
-      order.subtotal < maximumOrderCents
+      order.total >= minimumOrderCents &&
+      order.total <= maximumOrderCents
     )
   })
   const actionNames = {
@@ -219,6 +219,9 @@ export function App() {
     ) {
       setCartOpen(false)
       setOrderFilter('')
+      setOrderQuery('')
+      setMinimumOrderAmount('')
+      setMaximumOrderAmount('')
       navigate('订单管理')
     }
   }
