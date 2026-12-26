@@ -57,9 +57,38 @@ test('取消待支付订单后释放库存，状态筛选生效', async ({ page 
   await page.getByRole('button', { name: '确认取消' }).click()
   await expect(page.locator('.status')).toHaveText('已取消')
   await page.getByLabel('订单状态').selectOption('pending')
-  await expect(page.getByText('暂无此状态的订单')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '没有符合条件的订单' })).toBeVisible()
   await page.getByRole('button', { name: '商品目录', exact: true }).click()
   await expect(page.getByRole('article').first()).toContainText('库存 16')
+})
+
+test('按优惠后金额筛选，创建订单后清除筛选', async ({ page }) => {
+  await createOrder(page, true)
+  const minimum = page.getByLabel('最低金额（元）')
+  const maximum = page.getByLabel('最高金额（元）')
+  const query = page.getByLabel('搜索订单')
+  const status = page.getByLabel('订单状态')
+
+  await minimum.fill('249')
+  await maximum.fill('249')
+  await expect(page.getByText('WX-000001', { exact: true })).toBeVisible()
+  await maximum.fill('')
+  await minimum.fill('250')
+  await expect(page.getByRole('heading', { name: '没有符合条件的订单' })).toBeVisible()
+
+  await maximum.fill('250')
+  await query.fill('WX-000001')
+  await status.selectOption('paid')
+  await page.getByRole('button', { name: '商品目录', exact: true }).click()
+  await page.getByRole('button', { name: '添加蘑菇桌灯', exact: true }).click()
+  await page.getByRole('button', { name: /订单篮/ }).click()
+  await page.getByRole('button', { name: '创建订单' }).click()
+
+  await expect(page.getByText('WX-000002', { exact: true })).toBeVisible()
+  await expect(query).toHaveValue('')
+  await expect(minimum).toHaveValue('')
+  await expect(maximum).toHaveValue('')
+  await expect(status).toHaveValue('')
 })
 
 test('移动端查看优惠券，减量后优惠失效并可清空订单篮', async ({ page }) => {

@@ -130,6 +130,9 @@ export function App() {
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('default')
   const [orderFilter, setOrderFilter] = useState<Status | ''>('')
+  const [orderQuery, setOrderQuery] = useState('')
+  const [minimumOrderAmount, setMinimumOrderAmount] = useState('')
+  const [maximumOrderAmount, setMaximumOrderAmount] = useState('')
   const [cartOpen, setCartOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
   const [confirm, setConfirm] = useState<{
@@ -177,9 +180,25 @@ export function App() {
     filtered.sort((a, b) =>
       sort === 'low' ? a.price - b.price : b.price - a.price,
     )
-  const shownOrders = shop.orders.filter(
-    (o) => !orderFilter || o.status === orderFilter,
+  const orderKeyword = orderQuery.trim().toLowerCase()
+  const minimumOrderCents =
+    minimumOrderAmount === '' ? 0 : Math.round(Number(minimumOrderAmount) * 100)
+  const maximumOrderCents =
+    maximumOrderAmount === '' ? Infinity : Math.round(Number(maximumOrderAmount) * 100)
+  const hasOrderFilters = Boolean(
+    orderFilter || orderKeyword || minimumOrderAmount || maximumOrderAmount,
   )
+  const shownOrders = shop.orders.filter((order) => {
+    const matchesKeyword =
+      order.id.toLowerCase().includes(orderKeyword) ||
+      order.lines.some((line) => line.name.toLowerCase().includes(orderKeyword))
+    return (
+      (!orderFilter || order.status === orderFilter) &&
+      matchesKeyword &&
+      order.total >= minimumOrderCents &&
+      order.total <= maximumOrderCents
+    )
+  })
   const actionNames = {
     pay: '模拟支付',
     cancel: '取消订单',
@@ -200,6 +219,9 @@ export function App() {
     ) {
       setCartOpen(false)
       setOrderFilter('')
+      setOrderQuery('')
+      setMinimumOrderAmount('')
+      setMaximumOrderAmount('')
       navigate('订单管理')
     }
   }
@@ -461,8 +483,50 @@ export function App() {
                   ))}
                 </select>
               </div>
+              <div className="order-tools">
+                <Search size={16} aria-hidden="true" />
+                <label htmlFor="order-query">搜索订单</label>
+                <input
+                  id="order-query"
+                  type="search"
+                  placeholder="订单号或商品名"
+                  value={orderQuery}
+                  onChange={(event) => setOrderQuery(event.target.value)}
+                />
+                <label htmlFor="order-minimum">最低金额（元）</label>
+                <input
+                  id="order-minimum"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={minimumOrderAmount}
+                  onChange={(event) => setMinimumOrderAmount(event.target.value)}
+                />
+                <label htmlFor="order-maximum">最高金额（元）</label>
+                <input
+                  id="order-maximum"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={maximumOrderAmount}
+                  onChange={(event) => setMaximumOrderAmount(event.target.value)}
+                />
+                {hasOrderFilters && (
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      setOrderFilter('')
+                      setOrderQuery('')
+                      setMinimumOrderAmount('')
+                      setMaximumOrderAmount('')
+                    }}
+                  >
+                    清除筛选
+                  </button>
+                )}
+              </div>
               {!shownOrders.length && (
-                <Empty title={orderFilter ? '暂无此状态的订单' : '暂无订单'}>
+                <Empty title={hasOrderFilters ? '没有符合条件的订单' : '暂无订单'}>
                   <button
                     className="secondary"
                     onClick={() => navigate('商品目录')}
