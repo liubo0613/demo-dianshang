@@ -113,6 +113,18 @@ describe('订单生命周期与库存', () => {
       updateShop(refunded, { type: 'refund', id: create.id }),
     ).toThrow()
   })
+  it('同一商品分两单购买，取消和退款只释放各自的库存', () => {
+    const second = { ...create, id: 'WX-000002' }
+    const cart = updateShop(paid(), { type: 'quantity', id: lamp.id, delta: 2 })
+    const shop = updateShop(cart, second)
+    expect(remaining(lamp, shop.orders)).toBe(lamp.stock - 3)
+
+    const cancelled = updateShop(shop, { type: 'cancel', id: second.id })
+    expect(remaining(lamp, cancelled.orders)).toBe(lamp.stock - 1)
+
+    const refunded = updateShop(cancelled, { type: 'refund', id: create.id })
+    expect(remaining(lamp, refunded.orders)).toBe(lamp.stock)
+  })
   it('拒绝未支付退款、已支付取消、重复支付和不存在的订单', () => {
     expect(() =>
       updateShop(pending(), { type: 'refund', id: create.id }),
