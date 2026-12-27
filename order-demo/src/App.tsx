@@ -1,4 +1,4 @@
-import { OrderReport } from './OrderReport'
+import { OrderReport } from './OrderReportPanel'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDownUp,
@@ -444,7 +444,7 @@ export function App() {
           )}
           {page === '订单管理' && (
             <>
-              <OrderReport orders={shownOrders} />
+              <OrderReport orders={shop.orders} />
               <div className="order-tools">
                 <SlidersHorizontal size={16} />
                 <label htmlFor="order-filter">订单状态</label>

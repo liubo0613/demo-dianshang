@@ -11,7 +11,7 @@ async function createOrder(page: Page, coupon = false) {
   }
   await basket.getByRole('button', { name: '创建订单' }).click()
   await expect(page.getByRole('heading', { name: '订单管理' })).toBeVisible()
-  await expect(page.locator('.status')).toHaveText('待支付')
+  await expect(page.locator('.status.pending')).toHaveText('待支付')
 }
 
 test('分类、搜索、排序与空结果恢复', async ({ page }) => {
@@ -46,6 +46,25 @@ test('优惠下单、模拟支付、全额退款及刷新恢复', async ({ page 
   await page.getByRole('button', { name: '订单管理', exact: true }).click()
   await expect(page.getByText('已模拟退还 ¥249.00')).toBeVisible()
   await expect(page.getByRole('button', { name: '申请退款' })).toHaveCount(0)
+})
+
+test('订单概览按实付统计，且不受列表状态筛选影响', async ({ page }) => {
+  await createOrder(page, true)
+  await page.getByRole('button', { name: '模拟支付' }).click()
+  await page.getByRole('button', { name: '确认支付' }).click()
+  await expect(page.locator('.status')).toHaveText('已支付')
+  await createOrder(page)
+
+  const metrics = page.getByRole('region', { name: '订单经营概览' }).locator('dd')
+  const statusFilter = page.getByLabel('订单状态')
+  await statusFilter.selectOption('pending')
+  await expect(page.locator('.status')).toHaveText('待支付')
+  await expect(metrics).toHaveText(['2', '¥249.00', '¥0.00', '¥249.00', '¥249.00'])
+
+  await statusFilter.selectOption('')
+  await page.getByRole('button', { name: '申请退款' }).click()
+  await page.getByRole('button', { name: '确认退款' }).click()
+  await expect(metrics).toHaveText(['2', '¥249.00', '¥249.00', '¥0.00', '¥249.00'])
 })
 
 test('取消待支付订单后释放库存，状态筛选生效', async ({ page }) => {
