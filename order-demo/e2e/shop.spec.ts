@@ -67,6 +67,25 @@ test('订单概览按实付统计，且不受列表状态筛选影响', async ({
   await expect(metrics).toHaveText(['2', '¥249.00', '¥249.00', '¥0.00', '¥249.00'])
 })
 
+test.describe('浏览器本地日期', () => {
+  test.use({ timezoneId: 'Asia/Shanghai' })
+
+  test('订单概览选中今天时在本地午夜自动刷新', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-01-15T23:00:00+08:00') })
+    await page.clock.pauseAt(new Date('2026-01-15T23:59:59+08:00'))
+    await createOrder(page)
+    await page.getByRole('button', { name: '模拟支付' }).click()
+    await page.getByRole('button', { name: '确认支付' }).click()
+    await page.getByLabel('统计周期').selectOption('today')
+
+    const metrics = page.getByRole('region', { name: '订单经营概览' }).locator('dd')
+    await expect(metrics).toHaveText(['1', '¥269.00', '¥0.00', '¥269.00', '¥269.00'])
+
+    await page.clock.runFor(1000)
+    await expect(metrics).toHaveText(['0', '¥0.00', '¥0.00', '¥0.00', '¥0.00'])
+  })
+})
+
 test('取消待支付订单后释放库存，状态筛选生效', async ({ page }) => {
   await createOrder(page)
   await page.getByRole('button', { name: '商品目录', exact: true }).click()
